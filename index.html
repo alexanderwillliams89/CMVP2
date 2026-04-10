@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Pose Coach Pro</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils"></script>
+
+<style>
+body {
+    margin:0;
+    background:black;
+    overflow:hidden;
+    font-family:Arial;
+    color:white;
+}
+
+/* CAMERA */
+video {
+    position:absolute;
+    width:100%;
+    height:100%;
+    object-fit:cover;
+    transform: scaleX(-1);
+}
+
+canvas {
+    position:absolute;
+    width:100%;
+    height:100%;
+}
+
+/* OVERLAY */
+#overlay {
+    position:absolute;
+    top:50%;
+    left:50%;
+    transform:translate(-50%,-50%);
+    width:70%;
+    height:80%;
+    opacity:0.35;
+    pointer-events:none;
+}
+
+/* TOP BAR */
+.topbar {
+    position:absolute;
+    top:10px;
+    width:100%;
+    display:flex;
+    justify-content:space-between;
+    padding:10px;
+    box-sizing:border-box;
+}
+
+/* BUTTONS */
+button {
+    padding:10px;
+    border-radius:20px;
+    border:1px solid white;
+    background:rgba(255,255,255,0.2);
+    color:white;
+}
+
+/* 3 DOT MENU */
+.menu-wrap {
+    position:relative;
+}
+
+.menu {
+    position:absolute;
+    right:0;
+    top:40px;
+    background:rgba(0,0,0,0.9);
+    border:1px solid white;
+    border-radius:10px;
+    display:none;
+    flex-direction:column;
+    min-width:180px;
+    z-index:10;
+}
+
+.menu button {
+    border:none;
+    background:none;
+    text-align:left;
+}
+
+/* BOTTOM */
+.bottom {
+    position:absolute;
+    bottom:20px;
+    width:100%;
+    text-align:center;
+}
+
+.card {
+    background:rgba(0,0,0,0.6);
+    padding:10px;
+    margin:10px;
+    border-radius:10px;
+}
+</style>
+</head>
+
+<body>
+
+<video id="video" autoplay playsinline></video>
+<canvas id="canvas"></canvas>
+
+<!-- SILHOUETTE -->
+<div id="overlay">
+<svg viewBox="0 0 200 400">
+<circle cx="100" cy="60" r="18" stroke="silver" fill="none"/>
+<path d="M100 80 L100 210" stroke="silver"/>
+<path d="M60 120 L140 120" stroke="silver"/>
+<path d="M60 120 L40 180" stroke="silver"/>
+<path d="M140 120 L160 180" stroke="silver"/>
+<path d="M100 210 L80 330" stroke="silver"/>
+<path d="M100 210 L120 330" stroke="silver"/>
+</svg>
+</div>
+
+<!-- TOP BAR (FIXED) -->
+<div class="topbar">
+
+    <button onclick="switchCam()">📷 Switch</button>
+
+    <button onclick="creatorLogin()">Creator</button>
+
+    <div class="menu-wrap">
+        <button onclick="toggleMenu()">⋮</button>
+
+        <div class="menu" id="menu">
+            <button id="scoreText">Score: 0%</button>
+            <button id="calcText">Calculations</button>
+            <button id="debugText">Debug Info</button>
+        </div>
+    </div>
+
+</div>
+
+<!-- BOTTOM -->
+<div class="bottom">
+<div class="card" id="feedback">Align with guide</div>
+</div>
+
+<script>
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+let cameraFront = true;
+let score = 0;
+
+/* TOGGLE MENU */
+function toggleMenu(){
+let m = document.getElementById("menu");
+m.style.display = (m.style.display==="flex")?"none":"flex";
+}
+
+/* CAMERA SWITCH */
+async function switchCam(){
+cameraFront = !cameraFront;
+startCamera();
+}
+
+/* CALC FUNCTIONS */
+function dist(a,b){
+return Math.hypot(a.x-b.x,a.y-b.y);
+}
+
+/* START CAMERA */
+async function startCamera(){
+const stream = await navigator.mediaDevices.getUserMedia({
+video:{facingMode:cameraFront?"user":"environment"}
+});
+video.srcObject = stream;
+}
+startCamera();
+
+/* AI POSE */
+const pose = new Pose.Pose({
+locateFile:(f)=>`https://cdn.jsdelivr.net/npm/@mediapipe/pose/${f}`
+});
+
+pose.setOptions({
+modelComplexity:1,
+smoothLandmarks:true,
+minDetectionConfidence:0.7,
+minTrackingConfidence:0.7
+});
+
+pose.onResults(results=>{
+
+ctx.clearRect(0,0,canvas.width,canvas.height);
+
+if(results.poseLandmarks){
+
+let lm = results.poseLandmarks;
+
+// KEY POINTS
+let lA = lm[27];
+let rA = lm[28];
+let lW = lm[15];
+let rW = lm[16];
+let lS = lm[11];
+let rS = lm[12];
+
+// CALCULATION (INSIDE MENU)
+let foot = dist(lA,rA);
+let hand = dist(lW,rW);
+let shoulder = dist(lS,rS);
+
+score = Math.round(
+(100 - Math.abs(foot-0.25)*200) +
+(100 - Math.abs(hand-0.30)*200) +
+(100 - Math.abs(shoulder-0.30)*200)
+)/3;
+
+score = Math.max(0,score);
+
+// UPDATE MENU DATA
+document.getElementById("scoreText").innerText="Score: "+score+"%";
+
+document.getElementById("calcText").innerText=
+"Feet:"+foot.toFixed(2)+
+" Hands:"+hand.toFixed(2)+
+" Shoulders:"+shoulder.toFixed(2);
+
+document.getElementById("debugText").innerText=
+"Ankle/Wrist/Leg tracking active";
+
+// FEEDBACK
+let msg="";
+
+if(score>80) msg="Perfect pose 🔥";
+else if(score>60) msg="Adjust slightly";
+else if(score>40) msg="Fix alignment";
+else msg="Follow guide carefully";
+
+document.getElementById("feedback").innerText=msg;
+
+// DRAW SKELETON
+drawConnectors(ctx,lm,Pose.POSE_CONNECTIONS,{color:"silver",lineWidth:2});
+drawLandmarks(ctx,lm,{color:"white",radius:3});
+}
+
+});
+
+/* CAMERA AI LINK */
+const cam = new Camera(video,{
+onFrame:async()=>{await pose.send({image:video});},
+width:1280,
+height:720
+});
+cam.start();
+
+/* CREATOR */
+function creatorLogin(){
+let p = prompt("Enter password");
+if(p==="1234"){
+alert("Creator mode ON");
+}else alert("Wrong");
+}
+</script>
+
+</body>
+</html>
